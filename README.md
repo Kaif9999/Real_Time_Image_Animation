@@ -47,7 +47,29 @@ If on windows platfrom unzip checkpoints.zip using unzipping software like 7zip.
 
 ![test demo](animate.gif)
 
-### TODO:
+## Recent Improvements
+
+### Security Enhancements
+- Fixed YAML security vulnerability (safe loading)
+- Added comprehensive input validation for file paths
+- Implemented path sanitization to prevent directory traversal attacks
+- Added proper error handling for all file operations
+
+### Code Quality Improvements
+- Enhanced error handling across all modules
+- Added input validation module for secure file processing
+- Improved checkpoint loading with validation
+- Better exception handling with descriptive error messages
+- Added logging capabilities for debugging and monitoring
+
+### New Features
+- Video processing utilities (resize, stabilization, face detection)
+- Advanced logging system with file and console output
+- Frame extraction and video enhancement capabilities
+- Comprehensive validation for all user inputs
+- Better camera and video file handling
+
+### TODO
 Tkinter version
 
 Need work on face alignments

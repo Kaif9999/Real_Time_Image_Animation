@@ -50,25 +50,50 @@ class Logger:
     @staticmethod
     def load_cpk(checkpoint_path, generator=None, discriminator=None, kp_detector=None,
                  optimizer_generator=None, optimizer_discriminator=None, optimizer_kp_detector=None):
-        checkpoint = torch.load(checkpoint_path)
+        try:
+            checkpoint = torch.load(checkpoint_path)
+        except Exception as e:
+            raise IOError(f"Failed to load checkpoint from {checkpoint_path}: {e}")
+
         if generator is not None:
+            if 'generator' not in checkpoint:
+                raise ValueError("Checkpoint does not contain generator state")
             generator.load_state_dict(checkpoint['generator'])
+
         if kp_detector is not None:
+            if 'kp_detector' not in checkpoint:
+                raise ValueError("Checkpoint does not contain kp_detector state")
             kp_detector.load_state_dict(checkpoint['kp_detector'])
+
         if discriminator is not None:
             try:
-               discriminator.load_state_dict(checkpoint['discriminator'])
-            except:
-               print ('No discriminator in the state-dict. Dicriminator will be randomly initialized')
+                if 'discriminator' in checkpoint:
+                    discriminator.load_state_dict(checkpoint['discriminator'])
+                else:
+                    print('No discriminator in the state-dict. Discriminator will be randomly initialized')
+            except Exception as e:
+                print(f'Failed to load discriminator: {e}')
+
         if optimizer_generator is not None:
-            optimizer_generator.load_state_dict(checkpoint['optimizer_generator'])
+            if 'optimizer_generator' in checkpoint:
+                optimizer_generator.load_state_dict(checkpoint['optimizer_generator'])
+
         if optimizer_discriminator is not None:
             try:
-                optimizer_discriminator.load_state_dict(checkpoint['optimizer_discriminator'])
+                if 'optimizer_discriminator' in checkpoint:
+                    optimizer_discriminator.load_state_dict(checkpoint['optimizer_discriminator'])
+                else:
+                    print('No discriminator optimizer in the state-dict. Optimizer will not be initialized')
             except RuntimeError as e:
-                print ('No discriminator optimizer in the state-dict. Optimizer will be not initialized')
+                print(f'Failed to load discriminator optimizer: {e}')
+
         if optimizer_kp_detector is not None:
-            optimizer_kp_detector.load_state_dict(checkpoint['optimizer_kp_detector'])
+            if 'optimizer_kp_detector' in checkpoint:
+                optimizer_kp_detector.load_state_dict(checkpoint['optimizer_kp_detector'])
+
+        if 'epoch' not in checkpoint:
+            print('Warning: No epoch information in checkpoint')
+            return 0
 
         return checkpoint['epoch']
 
