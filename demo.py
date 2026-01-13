@@ -1,6 +1,7 @@
 import matplotlib
 matplotlib.use('Agg')
-import os, sys
+import os
+import sys
 import yaml
 from argparse import ArgumentParser
 from tqdm import tqdm
@@ -16,41 +17,53 @@ from modules.generator import OcclusionAwareGenerator
 from modules.keypoint_detector import KPDetector
 from animate import normalize_kp
 from scipy.spatial import ConvexHull
+from validation import validate_checkpoint_config, validate_file_path, safe_read_config
 
 
 if sys.version_info[0] < 3:
     raise Exception("You must use Python 3 or higher. Recommended version is Python 3.7")
 
 def load_checkpoints(config_path, checkpoint_path, cpu=False):
+    checkpoint_path, config_path = validate_checkpoint_config(checkpoint_path, config_path)
 
-    with open(config_path) as f:
-        config = yaml.load(f)
+    config = safe_read_config(config_path)
+
+    if 'model_params' not in config:
+        raise ValueError("Invalid configuration: missing 'model_params'")
 
     generator = OcclusionAwareGenerator(**config['model_params']['generator_params'],
                                         **config['model_params']['common_params'])
     if not cpu:
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA is not available but CPU mode is not enabled")
         generator.cuda()
 
     kp_detector = KPDetector(**config['model_params']['kp_detector_params'],
                              **config['model_params']['common_params'])
     if not cpu:
         kp_detector.cuda()
-    
-    if cpu:
-        checkpoint = torch.load(checkpoint_path, map_location=torch.device('cpu'))
-    else:
-        checkpoint = torch.load(checkpoint_path)
- 
+
+    try:
+        if cpu:
+            checkpoint = torch.load(checkpoint_path, map_location=torch.device('cpu'))
+        else:
+            checkpoint = torch.load(checkpoint_path)
+    except Exception as e:
+        raise IOError(f"Failed to load checkpoint: {e}")
+
+    if 'generator' not in checkpoint or 'kp_detector' not in checkpoint:
+        raise ValueError("Invalid checkpoint: missing required model states")
+
     generator.load_state_dict(checkpoint['generator'])
     kp_detector.load_state_dict(checkpoint['kp_detector'])
-    
+
     if not cpu:
         generator = DataParallelWithCallback(generator)
         kp_detector = DataParallelWithCallback(kp_detector)
 
     generator.eval()
     kp_detector.eval()
-    
+
     return generator, kp_detector
 
 
@@ -131,20 +144,43 @@ if __name__ == "__main__":
 
     opt = parser.parse_args()
 
-    source_image = imageio.imread(opt.source_image)
-    reader = imageio.get_reader(opt.driving_video)
-    fps = reader.get_meta_data()['fps']
-    driving_video = []
     try:
-        for im in reader:
-            driving_video.append(im)
-    except RuntimeError:
-        pass
-    reader.close()
+        source_image_path = validate_file_path(opt.source_image, must_exist=True,
+                                              allowed_extensions=['.png', '.jpg', '.jpeg'])
+        source_image = imageio.imread(source_image_path)
+    except Exception as e:
+        print(f"Error loading source image: {e}")
+        sys.exit(1)
+
+    try:
+        driving_video_path = validate_file_path(opt.driving_video, must_exist=True,
+                                               allowed_extensions=['.mp4', '.avi', '.mov', '.gif', '.png', '.jpg', '.jpeg'])
+        reader = imageio.get_reader(driving_video_path)
+        fps = reader.get_meta_data().get('fps', 25)
+        driving_video = []
+        try:
+            for im in reader:
+                driving_video.append(im)
+        except RuntimeError as e:
+            print(f"Warning: Error reading some frames: {e}")
+        finally:
+            reader.close()
+    except Exception as e:
+        print(f"Error loading driving video: {e}")
+        sys.exit(1)
+
+    if len(driving_video) == 0:
+        print("Error: No frames loaded from driving video")
+        sys.exit(1)
 
     source_image = resize(source_image, (256, 256))[..., :3]
     driving_video = [resize(frame, (256, 256))[..., :3] for frame in driving_video]
-    generator, kp_detector = load_checkpoints(config_path=opt.config, checkpoint_path=opt.checkpoint, cpu=opt.cpu)
+
+    try:
+        generator, kp_detector = load_checkpoints(config_path=opt.config, checkpoint_path=opt.checkpoint, cpu=opt.cpu)
+    except Exception as e:
+        print(f"Error loading model: {e}")
+        sys.exit(1)
 
     if opt.find_best_frame or opt.best_frame is not None:
         i = opt.best_frame if opt.best_frame is not None else find_best_frame(source_image, driving_video, cpu=opt.cpu)
